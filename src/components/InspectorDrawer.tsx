@@ -49,6 +49,7 @@ interface InspectorDrawerProps {
   onCancelTask: (task: Task) => Promise<boolean>;
   onRestartTask: (task: Task) => Promise<boolean>;
   onDeleteTask: (task: Task) => Promise<boolean>;
+  onSaveCommon: (task: Task) => void;
   onNotify: (msg: string, isError?: boolean) => void;
   onStartFocus?: (target: FocusTarget) => void | Promise<void>;
 }
@@ -101,6 +102,7 @@ export function InspectorDrawer({
   onCancelTask,
   onRestartTask,
   onDeleteTask,
+  onSaveCommon,
   onNotify,
   onStartFocus,
 }: InspectorDrawerProps) {
@@ -1036,6 +1038,8 @@ export function InspectorDrawer({
               onNotify={onNotify}
             />
           </div>
+          <button type="button" className="dw-btn-ghost" disabled={saving || trashAttempt.saving}
+            onClick={() => onSaveCommon(draft)}>保存为常用任务</button>
         </div>
 
         <div className="dw-drawer-footer">

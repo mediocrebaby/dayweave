@@ -30,7 +30,11 @@ import { PostponeDayButton, PostponeTomorrowIcon } from "./PostponeDayButton";
 import { FocusIcon, type FocusTarget } from "./FloatingPomodoro";
 import { FocusCount } from "./FocusHistory";
 
+import { CommonTaskList, type CommonTask, type WeaveSource } from "./CommonTasks";
+
 interface WorkbenchLeftPanelProps {
+  commonTasks: CommonTask[] | null;
+  onEditCommon: (item?: CommonTask) => void;
   calendarView: CalendarView;
   selectedDate: string;
   todayDate: string;
@@ -59,12 +63,12 @@ interface WorkbenchLeftPanelProps {
   onPostponeTask: (task: Task) => void;
   onSkipOccurrence: (occ: RecurringOccurrence) => void;
   onReturnToPool: (task: Task) => void;
-  onQuickWeaveTask: (task: Task, targetDate?: string) => void;
+  onQuickWeaveTask: (task: WeaveSource, targetDate?: string) => void;
   onUpdatePoolDuration: (task: Task, mins: number) => void;
   draggingPoolTaskId: string | null;
   draggingSubtaskKey: string | null;
   pointerDropDate: string | null;
-  onPoolPointerDown: (task: Task, clientX: number, clientY: number) => void;
+  onPoolPointerDown: (task: WeaveSource, clientX: number, clientY: number) => void;
   shouldSuppressPoolClick: () => boolean;
   onSubtaskPointerDown: (
     task: Task,
@@ -247,6 +251,8 @@ export function WorkbenchLeftPanel({
   onSkipOccurrence,
   onReturnToPool,
   onQuickWeaveTask,
+  commonTasks,
+  onEditCommon,
   onUpdatePoolDuration,
   draggingPoolTaskId,
   draggingSubtaskKey,
@@ -259,7 +265,7 @@ export function WorkbenchLeftPanel({
 }: WorkbenchLeftPanelProps) {
   const [miniExpanded, setMiniExpanded] = useState(() => initialSnapshot?.miniExpanded ?? false);
   const [flexCollapsed, setFlexCollapsed] = useState(() => initialSnapshot?.flexCollapsed ?? false);
-  const [bottomTab, setBottomTab] = useState<"pool" | "allday" | "upcoming">(() => initialSnapshot?.bottomTab ?? "pool");
+  const [bottomTab, setBottomTab] = useState<WorkbenchLeftPanelSnapshot["bottomTab"]>(() => initialSnapshot?.bottomTab ?? "pool");
   const [poolFilter, setPoolFilter] = useState<PoolFilter>(() => initialSnapshot?.poolFilter ?? "all");
   const [poolTagFilter, setPoolTagFilter] = useState<string>(() => initialSnapshot?.poolTagFilter ?? "all");
   const [durPopoverId, setDurPopoverId] = useState<string | null>(null);
@@ -1224,7 +1230,7 @@ export function WorkbenchLeftPanel({
       {/* BOTTOM SCROLLABLE: Unscheduled Pool ("待安排") / All-Day & Multi-Day ("全天") / Upcoming ("未来") */}
       <div className="dw-pool-section">
         <div className="dw-pool-head">
-          <div className="dw-pool-tabs" role="tablist" aria-label="待安排、全天与未来安排">
+          <div className="dw-pool-tabs" role="tablist" aria-label="待安排、常用、全天与未来安排">
             <button
               type="button"
               role="tab"
@@ -1245,6 +1251,9 @@ export function WorkbenchLeftPanel({
               <span className="dw-pool-tab-count tabular-nums">{poolItems.length}</span>
               {p1PoolCount > 0 && <span className="dw-pool-p1-dot" aria-hidden="true" />}
             </button>
+            <button type="button" role="tab" data-tab="common" aria-selected={bottomTab === "common"}
+              className={`dw-pool-tab${bottomTab === "common" ? " is-active" : ""}`}
+              onClick={() => setBottomTab("common")}>常用</button>
             <button
               type="button"
               role="tab"
@@ -1446,6 +1455,9 @@ export function WorkbenchLeftPanel({
               )}
             </div>
           </>
+        ) : bottomTab === "common" ? (
+          <CommonTaskList items={commonTasks} tags={tags} onEdit={onEditCommon} onWeave={onQuickWeaveTask}
+            onDragStart={onPoolPointerDown} draggingId={draggingPoolTaskId} suppressClick={shouldSuppressPoolClick} />
         ) : bottomTab === "allday" ? (
           <>
             <div className="dw-allday-tab-scope">

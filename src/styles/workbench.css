@@ -779,7 +779,7 @@
 }
 .dw-pool-tab {
   height: 26px;
-  padding: 0 8px;
+  padding: 0 4px;
   border-radius: min(7px, var(--w-radius-md));
   border: 1px solid transparent;
   background: transparent;
@@ -995,6 +995,81 @@
   width: 116px;
   flex-shrink: 0;
 }
+
+.dw-common-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.dw-common-group h4 {
+  color: var(--w-text-2);
+  font-size: 12px;
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+.dw-common-group .dw-pool-card { padding: 7px 10px; user-select: none; }
+.dw-common-group .dw-pool-card-top { align-items: center; font-size: 12px; color: var(--w-text-2); }
+.dw-common-group .tabular-nums { white-space: nowrap; }
+.dw-common-group .dw-pool-card-title {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: grab;
+  overflow-wrap: anywhere;
+}
+.dw-common-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--w-text-3);
+}
+.dw-common-fields:not([hidden]) { display: contents; }
+.dw-common-fields > .dw-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.dw-common-fields input[type="number"] { width: 100%; height: 32px; margin-top: 6px; padding: 0 10px; }
+.dw-common-steps {
+  flex-shrink: 0;
+  overflow: hidden;
+  background: var(--w-input);
+  border: 1px solid var(--w-border-strong);
+  border-radius: var(--w-radius-md);
+}
+.dw-common-steps:focus-within { border-color: var(--w-accent); }
+.dw-common-steps > span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--w-control-bg);
+  border-bottom: 1px solid var(--w-border);
+  color: var(--w-text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.dw-common-steps small { color: var(--w-text-3); font-size: 12px; font-weight: 400; }
+.dw-common-steps textarea {
+  display: block;
+  width: 100%;
+  min-height: 120px;
+  padding: 10px 12px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--w-text);
+  font: inherit;
+  line-height: 1.6;
+  resize: vertical;
+}
+.dw-common-steps textarea::placeholder { color: var(--w-text-3); }
 
 .dw-pool-list {
   flex: 1;

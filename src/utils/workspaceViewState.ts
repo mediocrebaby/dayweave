@@ -18,7 +18,7 @@ export type AllTasksStatusTab = "all" | "active" | "pool" | "overdue" | "done" |
 export interface WorkbenchLeftPanelSnapshot {
   miniExpanded: boolean;
   flexCollapsed: boolean;
-  bottomTab: "pool" | "allday" | "upcoming";
+  bottomTab: "pool" | "common" | "allday" | "upcoming";
   poolFilter: PoolFilter;
   poolTagFilter: string;
   wovenScrollTop: number;

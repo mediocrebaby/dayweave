@@ -8,6 +8,7 @@ import { DraftsDrawer } from "./components/DraftsDrawer";
 import { IconRail } from "./components/IconRail";
 import { InsightsBoardView } from "./components/InsightsBoardView";
 import type { InsightsNotifyAction } from "./components/InsightsBoardView";
+import { COMMON_TASKS_KEY, CommonTaskEditor, commonTaskInput, readCommonTasks, type CommonTask, type WeaveSource } from "./components/CommonTasks";
 import { hasTaskChanges, InspectorDrawer } from "./components/InspectorDrawer";
 import { MonthView } from "./components/MonthView";
 import { WeekView } from "./components/WeekView";
@@ -188,7 +189,7 @@ function toTaskInput(task: Task, changedDoneIds: string[] = [], clearConflicting
 }
 
 interface PoolPointerDrag {
-  task: Task;
+  task: WeaveSource;
   startX: number;
   startY: number;
   x: number;
@@ -271,6 +272,13 @@ export default function App() {
 
   const [tags, setTags] = useState<Tag[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [commonRaw, setCommonRaw] = useState("[]");
+  const commonVersion = useRef(0);
+  const [commonEditor, setCommonEditor] = useState<CommonTask | null>(null);
+  const commonTasks = useMemo(() => {
+    const validTags = new Set(tags.map(t => t.id));
+    return readCommonTasks(commonRaw)?.map(item => validTags.has(item.tagId) ? item : { ...item, tagId: "" }) ?? null;
+  }, [commonRaw, tags]);
   const latestTasks = useRef(tasks);
   latestTasks.current = tasks;
   const [trash, setTrash] = useState<Task[]>([]);
@@ -415,9 +423,11 @@ export default function App() {
 
   const refreshWorkspace = useCallback(async () => {
     const readVersion = settingsVersion.current;
+    const templateVersion = commonVersion.current;
     try {
       const snap = await getWorkspaceSnapshot();
       setTags(snap.tags);
+      if (templateVersion === commonVersion.current) setCommonRaw(snap.settings[COMMON_TASKS_KEY] ?? "[]");
       setTasks(snap.tasks);
       setTrash(snap.trash);
       setDrafts(snap.drafts);
@@ -1074,8 +1084,30 @@ export default function App() {
     [handleUpdateTask, showToast, flashWovenTask],
   );
 
+  const createFromCommon = useCallback(async (source: CommonTask, date: string, start: number | null) => {
+    try {
+      const created = await createTask(commonTaskInput(source, date, start));
+      setTasks(prev => [created, ...prev.filter(t => t.id !== created.id)]);
+      flashWovenTask(created.id);
+      const when = start === null ? "全天" : fmtMinutes(created.startMin);
+      showToast(`已安排「${created.title}」${formatDateShortCn(date)} ${when}`, false, async () => {
+        try {
+          const deleted = await softDeleteTask(created.id);
+          setTasks(prev => prev.filter(t => t.id !== created.id));
+          setTrash(prev => [deleted, ...prev.filter(t => t.id !== created.id)]);
+          setSelectedTaskId(id => id === created.id ? null : id);
+          showToast("已撤销本次安排");
+        } catch (err) {
+          showToast(`撤销失败：${String(err)}`, true);
+        }
+      });
+    } catch (err) {
+      showToast(`安排常用任务失败：${String(err)}`, true);
+    }
+  }, [flashWovenTask, showToast]);
+
   const handleQuickWeaveTask = useCallback(
-    (task: Task, targetDate?: string) => {
+    (task: WeaveSource, targetDate?: string) => {
       const date = targetDate ?? selectedDate;
       if (occurrenceStatus !== "ready" || date < from || date > to) {
         showToast(occurrenceStatus === "error" ? "重复事项加载失败，请在日历重试后再安排" : "重复事项尚未就绪，请稍后再安排", true);
@@ -1094,6 +1126,10 @@ export default function App() {
         snapStep: settings.snapStep,
       });
 
+      if ("steps" in task) {
+        void createFromCommon(task, date, startMin);
+        return;
+      }
       const prevSnapshot = { mode: task.mode, date: task.date, startMin: task.startMin, dateStart: task.dateStart, dateEnd: task.dateEnd };
       handleUpdateTask(task, { mode: "timeline", date, startMin, dateStart: date, dateEnd: date });
       navigate({ activeModule: "workbench", ...(targetDate ? { selectedDate: date } : {}) });
@@ -1103,7 +1139,7 @@ export default function App() {
         showToast("已撤销排入，任务返回待安排");
       });
     },
-    [selectedDate, tasks, occurrences, occurrenceStatus, from, to, clock.date, clock.minutes, settings.snapStep, handleUpdateTask, navigate, showToast, flashWovenTask],
+    [selectedDate, tasks, occurrences, occurrenceStatus, from, to, clock.date, clock.minutes, settings.snapStep, handleUpdateTask, navigate, showToast, flashWovenTask, createFromCommon],
   );
 
   const handleDropPoolTaskAt = useCallback(
@@ -1146,7 +1182,7 @@ export default function App() {
     [tasks, handleQuickWeaveTask],
   );
 
-  const handlePoolPointerDown = useCallback((task: Task, clientX: number, clientY: number) => {
+  const handlePoolPointerDown = useCallback((task: WeaveSource, clientX: number, clientY: number) => {
     const next: PoolPointerDrag = {
       task,
       startX: clientX,
@@ -1277,6 +1313,14 @@ export default function App() {
       if (!cur || !cur.moved) return;
       suppressPoolClickUntilRef.current = Date.now() + 250;
       const targets = hitTestDropTarget(e.clientX, e.clientY, cur.task.duration);
+      if ("steps" in cur.task) {
+        const day = targets.hoverMiniDate ?? targets.hoverMonthDate ?? targets.hoverAllDayDate;
+        if (day) void createFromCommon(cur.task, day, null);
+        else if (targets.hoverTimelineStartMin !== null) {
+          void createFromCommon(cur.task, targets.hoverTimelineDate ?? selectedDate, targets.hoverTimelineStartMin);
+        }
+        return;
+      }
       if (targets.hoverMiniDate) {
         handleDropPoolTaskOnDate(cur.task.id, targets.hoverMiniDate);
       } else if (targets.hoverMonthDate) {
@@ -1312,7 +1356,7 @@ export default function App() {
       window.removeEventListener("keydown", handleKeyDown, true);
       window.removeEventListener("blur", handleBlur);
     };
-  }, [isPoolDragSession, settings.snapStep, handleDropPoolTaskAt, handleDropPoolTaskAsAllDay, handleDropPoolTaskOnDate]);
+  }, [isPoolDragSession, settings.snapStep, handleDropPoolTaskAt, handleDropPoolTaskAsAllDay, handleDropPoolTaskOnDate, createFromCommon, selectedDate]);
 
   const subtaskParents = useMemo(
     () => activeDisplayedTasks.filter((task) => task.mode === "flex" && !task.deletedAt),
@@ -2481,6 +2525,10 @@ export default function App() {
         {activeModule === "workbench" && (
           <main className="dw-workbench">
             <WorkbenchLeftPanel
+              commonTasks={commonTasks}
+              onEditCommon={item => setCommonEditor(item ?? {
+                id: "", title: "", duration: settings.defaultDuration || 60, tagId: "", steps: [],
+              })}
               calendarView={calendarView}
               selectedDate={selectedDate}
               todayDate={clock.date}
@@ -2840,6 +2888,10 @@ export default function App() {
           onCancelTask={handleCancelTask}
           onRestartTask={handleRestartTask}
           onDeleteTask={handleSoftDeleteTask}
+          onSaveCommon={task => setCommonEditor({
+            id: "", title: task.title, duration: task.duration, tagId: task.tagId,
+            steps: task.subtasks.map(s => s.text),
+          })}
           onNotify={showToast}
           onStartFocus={pomo ? handleStartFocus : undefined}
         />
@@ -2860,6 +2912,18 @@ export default function App() {
           onDeleteDraft={handleDeleteDraft}
         />
       </div>
+
+      {commonEditor && <CommonTaskEditor initial={commonEditor} tags={tags} onClose={() => setCommonEditor(null)}
+        onSave={async (item, remove) => {
+          if (!commonTasks) throw new Error("常用任务数据无法读取");
+          const next = remove ? commonTasks.filter(t => t.id !== item.id)
+            : commonEditor.id ? commonTasks.map(t => t.id === item.id ? item : t) : [...commonTasks, item];
+          const value = JSON.stringify(next);
+          await setUiSetting(COMMON_TASKS_KEY, value);
+          commonVersion.current++;
+          setCommonRaw(value);
+          showToast(remove ? "已删除常用任务" : "已保存常用任务");
+        }} />}
 
       {/* CENTERED DETAILED CREATE MODAL */}
       {createModalOpen && <CreateModal

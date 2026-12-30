@@ -5,7 +5,7 @@ const {spawn} = require('node:child_process');
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const dir = path.resolve('Temp/cache/dayweave-interactions');
 const mode = process.argv[2] || 'core';
-assert.ok(['core', 'calendar', 'trash', 'consistency', 'subtasks', 'updates', 'navigation', 'overdue', 'backup'].includes(mode), `Unknown suite: ${mode}`);
+assert.ok(['core', 'calendar', 'trash', 'consistency', 'subtasks', 'updates', 'navigation', 'overdue', 'backup', 'common'].includes(mode), `Unknown suite: ${mode}`);
 fs.mkdirSync(dir, {recursive:true});
 const profile = fs.mkdtempSync(path.join(dir, `profile-${mode}-`));
 const browser = process.env.DAYWEAVE_TEST_CHROME || [process.env.ProgramFiles, process.env['ProgramFiles(x86)']]
@@ -24,6 +24,11 @@ function fixture(mode) {
   const day = '2026-10-01';
   const task = {id:'audit-task',title:'Audit initial',note:'',mode:'timeline',tagId:'',priority:'',done:false,date:day,startMin:607,duration:61,dateStart:day,dateEnd:day,subtasks:[],deletedAt:null,createdAt:day,updatedAt:day};
   const state = {snap:{tasks:[task],drafts:[],recurringRules:[],archivedRecurringRules:[],trash:[],tags:[],settings:{'ui.show_lunar':'true','ui.auto_draft':'true'}}, fail:new Set(), defer:new Set(), pending:[], calls, ls, occurrences:[]};
+  if (mode === 'common') {
+    state.snap.tags = [{id:'study',name:'Study',color:'blue'}];
+    task.tagId = 'study';
+    task.subtasks = [{id:'old',text:'Prepare',done:true,completedAt:day}];
+  }
   if (mode === 'overdue') {
     state.snap.settings['ui.theme_mode'] = 'system';
     const yesterday = '2026-09-30', older = '2026-09-28';
@@ -201,11 +206,13 @@ function fixture(mode) {
     state.snap.archivedRecurringRules = Array.from({length: 16}, (_, i) => mkRule(`rule-z-${i}`, `Archived rule ${i+1}`, false));
     state.snap.trash = Array.from({length: 18}, (_, i) => ({...task, id:`trash-${i}`, title:`Deleted task ${i+1}`, deletedAt:day}));
   }
-  if (mode === 'backup') {
+  if (mode === 'backup' || mode === 'common') {
     state.events = new Map();
     state.emit = (event,payload) => {
       for (const [id,name] of state.events) if (event === name) ls[id-1]({event,id,payload});
     };
+  }
+  if (mode === 'backup') {
     state.backup = {token:'verified-backup', fileName:`${'很长的文件名'.repeat(20)}.dayweave-backup`,
       exportedAt:'2026-10-01T09:00:00+08:00', tasks:4, trash:2, drafts:1, recurringRules:3};
   }
@@ -923,6 +930,93 @@ async function run() {
     const release=cmd=>js(c=>{audit.defer.delete(c);const [request]=audit.pending.splice(audit.pending.findIndex(p=>p.cmd===c),1);request.resolve();},cmd);
     const retryTwice=selector=>js(s=>{const form=document.querySelector(s);form.requestSubmit();form.requestSubmit();},selector);
     const count=selector=>js(s=>document.querySelectorAll(s).length,selector);
+    if (mode === 'common') {
+      const tab = '.dw-pool-tab[data-tab="common"]';
+      assert.equal(await count(tab), 1, '工作台应有常用标签页');
+      await js(()=>document.querySelector('[data-locate-task-id="audit-task"]').focus());
+      await press('Enter');
+      await wait('document.querySelector(".dw-drawer-right")');
+      await byText('.dw-drawer-right button','保存为常用任务');
+      await wait('document.querySelector("dialog[open] textarea")?.value === "Prepare"');
+      await byText('dialog[open] button','保存');
+      await wait('!document.querySelector("dialog[open]")');
+      await press('Escape');
+      await click(tab);
+      await js(()=>audit.emit('workspace-updated',null));
+      await wait('document.querySelector(".dw-common-group")?.textContent.includes("Study")');
+      const quick = '.dw-common-group .dw-weave-btn';
+      await click(quick);
+      await wait('audit.snap.tasks.length===2');
+      const copy = await evaluate('audit.snap.tasks[1]');
+      assert.equal(copy.mode,'timeline');
+      assert.equal(copy.tagId,'study');
+      assert.equal(copy.duration,61);
+      assert.deepEqual(copy.subtasks,[{text:'Prepare',done:false}]);
+      assert.equal(await evaluate('audit.snap.tasks[0].subtasks[0].done'),true);
+      const drag = async selector => {
+        const [a,b] = await js(sel=>['.dw-common-group .dw-pool-card-title',sel].map(s=>{
+          const el=document.querySelector(s); el.scrollIntoView({block:'nearest'});
+          const r=el.getBoundingClientRect(); return {x:r.left+r.width/2,y:r.top+r.height/2};
+        }),selector);
+        for(const [type,pos] of [['mousePressed',a],['mouseMoved',b],['mouseReleased',b]])
+          await rpc('Input.dispatchMouseEvent',{type,...pos,button:'left',clickCount:1});
+      };
+      await drag('.dw-timeline-scroll');
+      await wait('audit.snap.tasks.length===3');
+      assert.equal(await evaluate('audit.snap.tasks[2].mode'),'timeline');
+      assert.deepEqual(await evaluate('audit.snap.tasks[2].subtasks'),copy.subtasks);
+      await drag('.dw-minical-cell[data-date="2026-10-02"]');
+      await wait('audit.snap.tasks.length===4');
+      const flex = await evaluate('audit.snap.tasks[3]');
+      assert.deepEqual([flex.mode,flex.dateStart,flex.dateEnd],['flex','2026-10-02','2026-10-02']);
+      await press('z',2);
+      await wait('audit.snap.tasks.length===3');
+      assert.equal(await evaluate('audit.snap.trash[0].id'),flex.id);
+      assert.equal(await count(quick),1);
+      await byText('.dw-view-switch button','月');
+      await wait('document.querySelector(".dw-month-cell")');
+      await click(tab);
+      await drag('.dw-month-cell[data-date="2026-10-04"]');
+      await wait('audit.snap.tasks.length===4');
+      assert.deepEqual(await evaluate('[audit.snap.tasks[3].mode,audit.snap.tasks[3].date]'),['flex','2026-10-04']);
+      await byText('.dw-pool-list button','＋ 新建常用任务');
+      await wait('document.querySelector("dialog[open] input[name=title]")');
+      assert.equal(await count('dialog[open] .dw-modal-header button[aria-label="关闭弹窗"]'),1);
+      assert.equal(await count('dialog[open] .dw-grid-2 button[aria-haspopup="listbox"]'),2);
+      assert.ok(await evaluate('document.activeElement.matches("input[name=title]")'));
+      await type('Read');
+      await click('dialog[open] button[aria-label="预计耗时"]');
+      await byText('dialog[open] [role=option]','45 分钟');
+      await js(()=>document.querySelector('dialog[open] textarea').focus());
+      await type('One\nTwo');
+      await fault('set_ui_setting',true);
+      await byText('dialog[open] button','保存');
+      await wait('document.querySelector("dialog[open] [role=alert]")');
+      assert.equal(await count(quick),1);
+      await fault('set_ui_setting',false);
+      await byText('dialog[open] button','保存');
+      await wait('document.querySelectorAll(".dw-common-group").length===2');
+      await byText('.dw-common-group button','Read');
+      await wait('document.querySelector("dialog[open] textarea")?.value === "One\\nTwo"');
+      assert.equal(await evaluate(`document.querySelector('dialog[open] button[aria-label="预计耗时"]').textContent.trim()`),'45 分钟');
+      await js(()=>document.querySelector('dialog[open] input[name=title]').select());
+      await type('Reading');
+      await byText('dialog[open] button','保存');
+      await wait('document.querySelector(".dw-pool-list").textContent.includes("Reading")');
+      await byText('.dw-common-group button','Reading');
+      await byText('dialog[open] button','删除');
+      await byText('dialog[open] button','确认删除');
+      await wait('document.querySelectorAll(".dw-common-group").length===1');
+      await fault('create_task',true);
+      await click(quick);
+      await wait('document.querySelector(".dw-toast.is-error")');
+      assert.equal(await evaluate('audit.snap.tasks.length'),4);
+      assert.equal(await count(quick),1);
+      assert.equal(await writes('update_task'),0);
+      assert.deepEqual(errors,[]);
+      log('common','passed');
+      return;
+    }
     if (mode === 'backup') {
       const section = '#dw-settings-section-data';
       const read = () => byText(`${section} button`, '选择备份文件');
@@ -2057,17 +2151,13 @@ async function run() {
       assert.equal(await writes('update_task'),6);
       assert.equal(JSON.parse(fs.readFileSync('src-tauri/tauri.conf.json','utf8')).app.windows[0].dragDropEnabled,false,
         'Windows Tauri drag-drop interception must be disabled');
-      // Verify main window "待安排 / 全天 / 未来" tabs appear left-to-right and follow floating rules
       assert.equal(await js(() => {
         const tabs = [...document.querySelectorAll('.dw-pool-tabs [role=tab]')];
-        return tabs.length === 3
-          && tabs[0].textContent.includes('待安排')
-          && tabs[1].textContent.includes('全天')
-          && tabs[2].textContent.includes('未来')
-          && tabs[1].getBoundingClientRect().left > tabs[0].getBoundingClientRect().left
-          && tabs[2].getBoundingClientRect().left > tabs[1].getBoundingClientRect().left;
-      }), true, '待安排 / 全天 / 未来 tabs must appear left-to-right');
-      await click('.dw-pool-tabs [role=tab]:nth-child(3)');
+        const names = ['待安排', '常用', '全天', '未来'];
+        return tabs.length === names.length && tabs.every((tab, i) => tab.textContent.includes(names[i])
+          && (!i || tab.getBoundingClientRect().left >= tabs[i-1].getBoundingClientRect().right));
+      }), true, '待安排 / 常用 / 全天 / 未来 tabs must appear left-to-right');
+      await click('.dw-pool-tabs [role=tab]:nth-child(4)');
       await wait('document.querySelectorAll(".dw-upcoming-row").length === 3');
       assert.equal(await count('.dw-pool-toolbar'), 0);
       assert.deepEqual(await js(() => [...document.querySelectorAll('.dw-upcoming-title')].map(e => e.textContent)), ['Mini calendar drop', 'Month drop', 'send']);
